@@ -1,0 +1,54 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extrair codigo
+        run: unzip -o lampejo-src.zip
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Chave de assinatura (gera uma vez e guarda no repo)
+        run: |
+          if [ ! -f app/lampejo.keystore ]; then
+            keytool -genkeypair -keystore app/lampejo.keystore -storetype PKCS12 -alias lampejo \
+              -keyalg RSA -keysize 2048 -validity 10000 -storepass lampejo123 -keypass lampejo123 \
+              -dname "CN=Kevyn, O=SolvIA, C=BR"
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add -f app/lampejo.keystore
+            git commit -m "Chave de assinatura [skip ci]"
+            git push
+          fi
+
+      - name: Compilar
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Renomear APK
+        run: cp app/build/outputs/apk/release/app-release.apk lampejo.apk
+
+      - name: Publicar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" lampejo.apk \
+            --title "Lampejo v1.0.${{ github.run_number }}" \
+            --notes "APK gerado automaticamente."
